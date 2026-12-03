@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MedOCR — Phase 1 Digital Verification UI</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
+      --accent: #0f4c81; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --unread: #9333ea; --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+    header { background: var(--accent); color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    header .meta { font-size: 0.85rem; opacity: 0.9; }
+    main { max-width: 1240px; margin: 20px auto; padding: 0 16px 40px; display: grid; gap: 18px; }
+    .banner { background: #fef3c7; border: 1px solid #f59e0b; color: #78350f; padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
+    label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; }
+    input[type="text"], input[type="file"], textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.92rem;
+    }
+    textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    button {
+      background: var(--accent); color: #fff; border: none; padding: 10px 16px; border-radius: 6px;
+      font-weight: 600; cursor: pointer; font-size: 0.92rem;
+    }
+    button.secondary { background: #334155; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: #f8fafc; }
+    .kpi .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }
+    .kpi .val { font-size: 1.15rem; font-weight: 700; margin-top: 2px; }
+    .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .unread { color: var(--unread); }
+    pre {
+      background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto;
+      max-height: 360px; font-size: 0.83rem; white-space: pre-wrap; word-break: break-word;
+    }
+    table.struct-tbl { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 8px; }
+    table.struct-tbl th, table.struct-tbl td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    table.struct-tbl th { background: #eff6ff; }
+    .overlay-img { width: 100%; border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; }
+    .legend { font-size: 0.82rem; color: var(--muted); margin-top: 4px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>MedOCR — Standalone Medical Extraction Verification UI</h1>
+      <div class="meta">Phase 1 (Digital PDF, DOCX, Clean Images, Medical Scans) • Self-Hosted CPU • Schema v{{ schema_version }} • App v{{ version }}</div>
+    </div>
+    <div><a href="/docs" style="color:#fff;font-weight:600;">OpenAPI Docs</a></div>
+  </header>
+
+  <main>
+    <div class="banner">
+      <strong>Clinical Safety Notice:</strong> Extraction output is assistive only and must be verified by a qualified human before clinical use. Mean Word Confidence grades only detected text—always inspect Content Coverage and Unread Regions.
+    </div>
+
+    <div class="card">
+      <form id="evalForm">
+        <div class="grid-2">
+          <div>
+            <label for="fileInput">1. Upload Digital Medical Document (PDF, DOCX, PNG, JPG/JPEG)</label>
+            <input id="fileInput" type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" required />
+            <div style="margin-top:12px;">
+              <label for="apiKeyInput">API Key (X-API-Key)</label>
+              <input id="apiKeyInput" type="text" value="{{ default_dev_key }}" placeholder="Enter X-API-Key" />
+            </div>
+          </div>
+          <div>
+            <label for="gtInput">2. Optional Ground-Truth Text (computes real CER, WER, Critical Recall/Precision &amp; Row Recall)</label>
+            <textarea id="gtInput" placeholder="Paste known ground-truth text here to compute true accuracy against ground truth..."></textarea>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" id="runBtn">Extract &amp; Verify</button>
+          <button type="button" class="secondary" id="dlJsonBtn" disabled>Download JSON</button>
+          <button type="button" class="secondary" id="dlPdfBtn" disabled>Download PDF Report</button>
+        </div>
+      </form>
+      <div id="errorBox" style="color:var(--bad);margin-top:10px;font-weight:600;"></div>
+    </div>
+
+    <div id="resultsSection" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0;">Extraction Quality &amp; Coverage Audit</h3>
+        <div class="kpis" id="kpiGrid"></div>
+        <div id="reviewReasons" style="font-size:0.9rem;"></div>
+      </div>
+
+      <div id="visualsCard" class="card hidden" style="margin-top:18px;">
+        <h3 style="margin-top:0;">Extracted Visual Assets (Charts, Graphs &amp; Medical Scans)</h3>
+        <div id="visualsContainer" class="grid-2"></div>
+      </div>
+
+      <div id="tablesCard" class="card hidden" style="margin-top:18px;">
+        <h3 style="margin-top:0;">Recovered Structured Tables</h3>
+        <div id="tablesContainer"></div>
+      </div>
+
+      <div class="grid-2" style="margin-top:18px;">
+        <div class="card">
+          <h3 style="margin-top:0;">Extracted Text</h3>
+          <pre id="extractedText"></pre>
+          <h4>Structured JSON (v1)</h4>
+          <pre id="rawJson"></pre>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0;">Document Overlay &amp; Unread-Region Audit</h3>
+          <div class="legend">Boxes: <span class="ok">Green = Verified</span> • <span class="warn">Amber = Critical Token</span> • <span class="bad">Red = Flagged Review</span> • <span class="unread">Purple = Unread Ink Region</span> • <span style="color:#0284c7;">Blue = Embedded Visual/Scan</span></div>
+          <div id="overlayContainer"></div>
+          <div id="missedCritical" style="margin-top:14px;"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let lastJson = null;
+    let lastPdfB64 = null;
+    let lastDocId = "medocr";
+
+    document.getElementById("evalForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("errorBox");
+      errBox.textContent = "";
+      const fileInput = document.getElementById("fileInput");
+      if (!fileInput.files.length) return;
+
+      const btn = document.getElementById("runBtn");
+      btn.disabled = true;
+      btn.textContent = "Processing...";
+
+      try {
+        const fd = new FormData();
+        fd.append("file", fileInput.files[0]);
+        const gt = document.getElementById("gtInput").value;
+        if (gt.trim()) fd.append("ground_truth", gt);
+
+        const headers = {};
+        const apiKey = document.getElementById("apiKeyInput").value.trim();
+        if (apiKey) headers["X-API-Key"] = apiKey;
+
+        const resp = await fetch("/v1/evaluate", { method: "POST", body: fd, headers });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.detail || "Extraction failed");
+
+        lastJson = payload.result;
+        lastPdfB64 = payload.report_pdf_b64;
+        lastDocId = payload.result.document_id || "medocr";
+
+        document.getElementById("dlJsonBtn").disabled = false;
+        document.getElementById("dlPdfBtn").disabled = false;
+        document.getElementById("resultsSection").classList.remove("hidden");
+
+        renderResults(payload);
+      } catch (err) {
+        errBox.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Extract & Verify";
+      }
+    });
+
+    function renderResults(payload) {
+      const r = payload.result;
+      const ev = payload.evaluation;
+      const totalTables = r.pages.reduce((acc, p) => acc + (p.tables ? p.tables.length : 0), 0);
+      // Compute primary Accuracy / Quality KPI
+      let accLabel, accVal, accCls;
+      if (ev) {
+        const charAcc = (ev.char_accuracy * 100).toFixed(2);
+        const wordAcc = (ev.word_accuracy * 100).toFixed(2);
+        accLabel = "Accuracy (vs Ground Truth)";
+        accVal = `${charAcc}% char / ${wordAcc}% word`;
+        accCls = (ev.char_accuracy >= 0.95 && ev.word_accuracy >= 0.95) ? "ok" : "bad";
+      } else {
+        const estQual = Math.min(r.mean_word_confidence, r.content_coverage);
+        accLabel = "Est. Extraction Quality (No GT)";
+        accVal = `${(estQual * 100).toFixed(2)}%`;
+        accCls = (estQual >= 0.95 && r.unread_regions_total === 0) ? "ok" : (estQual >= 0.85 ? "warn" : "bad");
+      }
+      const kpis = [
+        { label: accLabel, val: accVal, cls: accCls },
+        { label: "Source / Engine", val: `${r.source_type} (${r.engine_used})`, cls: "" },
+        { label: "Mean Word Confidence", val: `${(r.mean_word_confidence * 100).toFixed(2)}%`, cls: r.mean_word_confidence >= 0.85 ? "ok" : "warn" },
+        { label: "Content Coverage", val: `${(r.content_coverage * 100).toFixed(1)}%`, cls: r.content_coverage >= 0.90 ? "ok" : "bad" },
+        { label: "Unread Ink Regions", val: `${r.unread_regions_total}`, cls: r.unread_regions_total === 0 ? "ok" : "bad" },
+        { label: "Human Review", val: r.needs_human_review ? "REQUIRED" : "CLEAR", cls: r.needs_human_review ? "bad" : "ok" },
+        { label: "Flagged Tokens", val: `${r.flagged_tokens_total} (${r.critical_tokens_flagged}/${r.critical_tokens_total} crit)`, cls: r.flagged_tokens_total ? "warn" : "ok" },
+        { label: "Tables / Visuals", val: `${totalTables} tbl / ${r.visual_assets_total || 0} fig (${r.charts_count || 0} chart, ${r.medical_images_count || 0} scan)`, cls: "" },
+        { label: "Latency", val: `${r.processing_metadata.duration_ms.toFixed(0)} ms`, cls: "" },
+      ];
+      if (ev) {
+        kpis.push(
+          { label: "CER / WER", val: `${(ev.cer * 100).toFixed(2)}% / ${(ev.wer * 100).toFixed(2)}%`, cls: ev.char_accuracy >= 0.95 && ev.word_accuracy >= 0.95 ? "ok" : "bad" },
+          { label: "Critical Recall / Prec", val: `${(ev.critical_token_recall * 100).toFixed(1)}% / ${(ev.critical_token_precision * 100).toFixed(1)}%`, cls: ev.critical_token_recall >= 0.95 ? "ok" : "bad" },
+          { label: "Row Recall", val: `${(ev.row_recall * 100).toFixed(1)}% (${ev.rows_recovered}/${ev.rows_expected})`, cls: ev.row_recall >= 0.95 ? "ok" : "bad" },
+          { label: "Silent Omissions", val: `${ev.silent_omissions}`, cls: ev.silent_omissions === 0 ? "ok" : "bad" }
+        );
+      }
+      document.getElementById("kpiGrid").innerHTML = kpis.map(k =>
+        `<div class="kpi"><div class="label">${k.label}</div><div class="val ${k.cls}">${k.val}</div></div>`
+      ).join("");
+
+      const reasonsEl = document.getElementById("reviewReasons");
+      const routeHtml = r.processing_metadata.routing_reason
+        ? `<div style="margin-bottom:6px;font-size:0.86rem;color:var(--muted);"><strong>Router Decision:</strong> ${r.processing_metadata.routing_reason}${r.processing_metadata.preprocessing_steps && r.processing_metadata.preprocessing_steps.length ? ` • <strong>Preprocessing:</strong> ${r.processing_metadata.preprocessing_steps.join(', ')}` : ''}</div>`
+        : '';
+      reasonsEl.innerHTML = routeHtml + (r.review_reasons.length
+        ? `<strong>Review Flags:</strong><ul>${r.review_reasons.map(x => `<li>${x}</li>`).join("")}</ul>`
+        : `<span class="ok">No review flags triggered.</span>`);
+
+      // Render extracted visual assets (charts, graphs, X-ray/CT/MRI scans)
+      const visualsCard = document.getElementById("visualsCard");
+      const visualsDiv = document.getElementById("visualsContainer");
+      const allVisuals = r.pages.flatMap(p => p.visual_assets || []);
+      if (allVisuals.length) {
+        visualsCard.classList.remove("hidden");
+        visualsDiv.innerHTML = allVisuals.map(v => `
+          <div style="border:1px solid var(--border);border-radius:8px;padding:12px;background:#f8fafc;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong>${v.asset_id} — ${v.asset_type} (${v.modality_hint})</strong>
+              <span class="${v.requires_clinician_visual_review ? 'warn' : 'ok'}" style="font-size:0.8rem;font-weight:700;">
+                ${v.requires_clinician_visual_review ? 'VISUAL REVIEW REQUIRED' : 'OK'}
+              </span>
+            </div>
+            ${v.image_png_b64 ? `<img src="data:image/png;base64,${v.image_png_b64}" style="max-height:220px;width:auto;max-width:100%;border:1px solid var(--border);border-radius:4px;margin-bottom:8px;" />` : ''}
+            ${v.caption ? `<div style="font-size:0.86rem;"><strong>Caption:</strong> ${v.caption}</div>` : ''}
+            ${v.chart_data_points && v.chart_data_points.length ? `<div style="font-size:0.86rem;"><strong>Chart Data Points:</strong> <code>${v.chart_data_points.join(', ')}</code></div>` : ''}
+            ${v.burned_in_markers && v.burned_in_markers.length ? `<div style="font-size:0.86rem;"><strong>Scan Markers:</strong> <code>${v.burned_in_markers.join(', ')}</code></div>` : ''}
+            ${v.extracted_text ? `<div style="font-size:0.82rem;color:var(--muted);margin-top:4px;"><strong>Extracted Text:</strong> ${v.extracted_text}</div>` : ''}
+            ${v.safety_notice ? `<div style="font-size:0.8rem;color:#78350f;background:#fef3c7;padding:4px 8px;border-radius:4px;margin-top:6px;">${v.safety_notice}</div>` : ''}
+          </div>
+        `).join("");
+      } else {
+        visualsCard.classList.add("hidden");
+      }
+
+      // Render recovered structured tables
+      const tablesCard = document.getElementById("tablesCard");
+      const tablesDiv = document.getElementById("tablesContainer");
+      const allTables = r.pages.flatMap(p => p.tables || []);
+      if (allTables.length) {
+        tablesCard.classList.remove("hidden");
+        tablesDiv.innerHTML = allTables.map((t, idx) => {
+          const head = t.rows.length ? `<tr>${t.rows[0].map(c => `<th>${c}</th>`).join("")}</tr>` : "";
+          const body = t.rows.slice(1).map(row => `<tr>${row.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+          return `<div style="margin-bottom:12px;"><strong>Table ${idx + 1} (Page ${t.page_number}${t.structured_rows.length ? ` — ${t.structured_rows.length} structured lab rows` : ""})</strong><table class="struct-tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+        }).join("");
+      } else {
+        tablesCard.classList.add("hidden");
+      }
+
+      document.getElementById("extractedText").textContent = r.full_text;
+      document.getElementById("rawJson").textContent = JSON.stringify(r, null, 2);
+
+      const ovlDiv = document.getElementById("overlayContainer");
+      const overlays = (payload.overlays_png_b64 || []).filter(Boolean);
+      if (overlays.length) {
+        ovlDiv.innerHTML = overlays.map((b64, i) =>
+          `<div style="margin-top:10px;"><strong>Page ${i + 1}</strong><img class="overlay-img" src="data:image/png;base64,${b64}" alt="Page ${i+1} overlay"/></div>`
+        ).join("");
+      } else {
+        ovlDiv.innerHTML = `<p style="color:var(--muted);">Visual overlay is rendered for PDF and image inputs (DOCX uses native XML text/table extraction).</p>`;
+      }
+
+      const missedDiv = document.getElementById("missedCritical");
+      if (ev && ev.missed_critical_tokens.length) {
+        missedDiv.innerHTML = `<h4 class="bad">Missed Critical Tokens</h4><ul>${
+          ev.missed_critical_tokens.map(m => `<li><code>${m.token}</code> (${m.category})</li>`).join("")
+        }</ul>`;
+      } else if (ev) {
+        missedDiv.innerHTML = `<p class="ok"><strong>All ${ev.critical_tokens_total} ground-truth critical tokens matched exactly.</strong></p>`;
+      } else {
+        missedDiv.innerHTML = "";
+      }
+    }
+
+    document.getElementById("dlJsonBtn").addEventListener("click", () => {
+      if (!lastJson) return;
+      const blob = new Blob([JSON.stringify(lastJson, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `medocr_${lastDocId}.json`;
+      a.click();
+    });
+
+    document.getElementById("dlPdfBtn").addEventListener("click", () => {
+      if (!lastPdfB64) return;
+      const raw = atob(lastPdfB64);
+      const arr = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+      const blob = new Blob([arr], { type: "application/pdf" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `medocr_${lastDocId}.pdf`;
+      a.click();
+    });
+  </script>
+</body>
+</html>

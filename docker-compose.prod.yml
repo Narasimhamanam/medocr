@@ -1,0 +1,18 @@
+services:
+  medocr:
+    build: .
+    container_name: medocr-prod
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - MEDOCR_ENV=production
+      - MEDOCR_HOST=0.0.0.0
+      - MEDOCR_PORT=8000
+      - MEDOCR_REQUIRE_API_KEY=true
+      - MEDOCR_API_KEYS=${MEDOCR_API_KEYS:?Set MEDOCR_API_KEYS in environment}
+      - MEDOCR_MAX_UPLOAD_MB=25
+      - MEDOCR_JOB_RETENTION_SECONDS=300
+      - MEDOCR_MAX_WORKERS=2
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    restart: unless-stopped

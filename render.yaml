@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: medocr-phase1
+    runtime: docker
+    plan: standard
+    healthCheckPath: /health
+    envVars:
+      - key: MEDOCR_ENV
+        value: production
+      - key: MEDOCR_REQUIRE_API_KEY
+        value: "true"
+      - key: MEDOCR_API_KEYS
+        generateValue: true
+      - key: MEDOCR_MAX_UPLOAD_MB
+        value: "25"
+      - key: MEDOCR_JOB_RETENTION_SECONDS
+        value: "300"
+      - key: MEDOCR_MAX_WORKERS
+        value: "2"
