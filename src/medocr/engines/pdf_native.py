@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import subprocess
 import tempfile
 from collections import defaultdict
@@ -199,9 +200,13 @@ class NativePDFExtractor(BaseExtractor):
 
                 # Phase 1c: Extract & classify embedded visual assets (charts, graphs, X-ray/CT/MRI scans)
                 visual_assets: List[VisualAsset] = []
-                raw_images = page.images or []
+                raw_images = [
+                    im for im in (page.images or [])
+                    if (float(im.get("x1", 0)) - float(im.get("x0", 0))) >= 80
+                    and (float(im.get("bottom", 0)) - float(im.get("top", 0))) >= 80
+                ]
                 if raw_images:
-                    page_bgr = _render_pdf_page_bgr(file_path, idx, dpi=200)
+                    page_bgr = _render_pdf_page_bgr(file_path, idx, dpi=150)
                     if page_bgr is not None:
                         img_h, img_w = page_bgr.shape[:2]
                         for img_i, im_meta in enumerate(raw_images, start=1):
@@ -235,6 +240,8 @@ class NativePDFExtractor(BaseExtractor):
                                     f"flagged for verification (conf {asset.confidence:.0%})."
                                 )
 
+                if raw_images:
+                    gc.collect()
                 full_page_text = _clean_pdf_text((clean_page.extract_text(layout=False) or "").strip())
                 if not full_page_text and blocks:
                     full_page_text = "\n".join(b.text for b in blocks)

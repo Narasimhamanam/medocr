@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     confidence_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
     critical_token_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
     sync_max_pages: int = Field(default=5, ge=1)
+    max_overlay_pages: int = Field(default=3, ge=1)
 
     # CPU worker pool & self-hosted OCR
     max_workers: int = Field(default=2, ge=1, le=8)

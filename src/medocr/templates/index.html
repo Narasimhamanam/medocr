@@ -148,8 +148,12 @@
         if (apiKey) headers["X-API-Key"] = apiKey;
 
         const resp = await fetch("/v1/evaluate", { method: "POST", body: fd, headers });
+        const ct = resp.headers.get("content-type") || "";
+        if (!ct.includes("application/json")) {
+          throw new Error(`Server returned HTTP ${resp.status} (non-JSON response — check Render logs for memory/timeout).`);
+        }
         const payload = await resp.json();
-        if (!resp.ok) throw new Error(payload.detail || "Extraction failed");
+        if (!resp.ok) throw new Error(payload.detail || `Extraction failed (HTTP ${resp.status})`);
 
         lastJson = payload.result;
         lastPdfB64 = payload.report_pdf_b64;

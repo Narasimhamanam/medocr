@@ -47,7 +47,7 @@ def render_page_overlay_b64(
                     "pdftoppm",
                     "-png",
                     "-r",
-                    "150",
+                    "100",
                     "-f",
                     str(page.page_number),
                     "-l",

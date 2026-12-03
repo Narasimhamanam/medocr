@@ -17,3 +17,5 @@ services:
         value: "300"
       - key: MEDOCR_MAX_WORKERS
         value: "1"
+      - key: MEDOCR_MAX_OVERLAY_PAGES
+        value: "3"

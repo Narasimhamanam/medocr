@@ -63,7 +63,7 @@ def extract_document_bytes(
 
         overlays: List[Optional[str]] = []
         if include_overlays:
-            for p in pages:
+            for p in pages[: settings.max_overlay_pages]:
                 try:
                     overlays.append(
                         render_page_overlay_b64(
