@@ -81,7 +81,8 @@ def _run_azure_docintel(file_path: Path, model: str = "prebuilt-layout") -> Tupl
 
 
 def _run_aws_textract(file_path: Path, tables: bool = True) -> Tuple[str, float, bool]:
-    """Call AWS Textract (requires boto3 + AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION)."""
+    """Call AWS Textract (splits multi-page PDFs via pypdf so sync Bytes API works without S3)."""
+    import io
     try:
         import boto3  # type: ignore[import-not-found]
     except ImportError as exc:
@@ -91,16 +92,33 @@ def _run_aws_textract(file_path: Path, tables: bool = True) -> Tuple[str, float,
         raise RuntimeError("AWS Textract does not accept raw .docx directly (supports PDF/PNG/JPEG/TIFF).")
 
     client = boto3.client("textract", region_name=os.environ.get("AWS_DEFAULT_REGION", "ap-south-1"))
-    raw = file_path.read_bytes()
-    t0 = time.perf_counter()
-    if tables:
-        resp = client.analyze_document(Document={"Bytes": raw}, FeatureTypes=["TABLES"])
-    else:
-        resp = client.detect_document_text(Document={"Bytes": raw})
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-    lines = [b["Text"] for b in resp.get("Blocks", []) if b.get("BlockType") == "LINE" and b.get("Text")]
-    return "\n".join(lines), elapsed_ms, False
+    # Build list of single-page byte payloads (1 item for images/1-page PDFs; N items for multi-page PDFs)
+    payloads: List[bytes] = []
+    if file_path.suffix.lower() == ".pdf":
+        from pypdf import PdfReader, PdfWriter
+        reader = PdfReader(str(file_path))
+        for page in reader.pages:
+            writer = PdfWriter()
+            writer.add_page(page)
+            buf = io.BytesIO()
+            writer.write(buf)
+            payloads.append(buf.getvalue())
+    else:
+        payloads.append(file_path.read_bytes())
+
+    t0 = time.perf_counter()
+    all_lines: List[str] = []
+    for raw in payloads:
+        if tables:
+            resp = client.analyze_document(Document={"Bytes": raw}, FeatureTypes=["TABLES"])
+        else:
+            resp = client.detect_document_text(Document={"Bytes": raw})
+        for b in resp.get("Blocks", []):
+            if b.get("BlockType") == "LINE" and b.get("Text"):
+                all_lines.append(b["Text"])
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return "\n".join(all_lines), elapsed_ms, False
 
 
 def _run_gcp_docai(file_path: Path) -> Tuple[str, float, bool]:
@@ -127,7 +145,9 @@ def _run_gcp_docai(file_path: Path) -> Tuple[str, float, bool]:
     if not mime:
         raise RuntimeError(f"Unsupported format for Google Document AI: {file_path.suffix}")
 
-    client = documentai.DocumentProcessorServiceClient()
+    client = documentai.DocumentProcessorServiceClient(
+        client_options={"api_endpoint": f"{location}-documentai.googleapis.com"}
+    )
     name = client.processor_path(project_id, location, processor_id)
     raw_doc = documentai.RawDocument(content=file_path.read_bytes(), mime_type=mime)
 
